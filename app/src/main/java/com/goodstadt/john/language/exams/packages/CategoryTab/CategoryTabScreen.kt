@@ -187,15 +187,17 @@ fun CategoryTabScreen(
     var showVocabStartGuide by remember { mutableStateOf(false) }
     val isTabOne = (tabIdentifier?.filter { it.isDigit() }?.toIntOrNull() ?: 0) == 1
     if (isTabOne && navViewModel != null) {
-        val guideWanted by navViewModel.showVocabStartGuide.collectAsStateWithLifecycle()
-        LaunchedEffect(guideWanted) {
-            if (guideWanted) {
-                navViewModel.showVocabStartGuide.value = false
+        // Collect inside one long-lived effect. (Keying a LaunchedEffect on the flag and then clearing it
+        // restarted the effect and cancelled it mid-delay, so the guide never appeared.)
+        LaunchedEffect(navViewModel) {
+            navViewModel.showVocabStartGuide.collect { wanted ->
+                if (!wanted) return@collect
                 if (!LearnThenQuiz.hasSeenStartGuide(context)) {
                     delay(800) // let the audit close and the tab settle
                     LearnThenQuiz.setSeenStartGuide(context, true)
                     showVocabStartGuide = true
                 }
+                navViewModel.showVocabStartGuide.value = false
             }
         }
     }
