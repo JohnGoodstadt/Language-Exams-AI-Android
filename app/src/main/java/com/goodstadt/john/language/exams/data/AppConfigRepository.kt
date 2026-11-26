@@ -9,6 +9,7 @@ import com.goodstadt.john.language.exams.models.SheetDefinition
 import com.goodstadt.john.language.exams.models.LlmModelInfo
 import com.goodstadt.john.language.exams.models.TabDefinition
 import com.goodstadt.john.language.exams.navigation.Screen
+import com.goodstadt.john.language.exams.navigation.bottomNavItems
 import com.goodstadt.john.language.exams.utils.logging.TimberFault
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.ktx.Firebase
@@ -46,6 +47,8 @@ class AppConfigRepository @Inject constructor(
 
     //A key for storing our local versions map
     private val KEY_LOCAL_SHEET_VERSIONS = "local_sheet_versions_cache"
+    // Same key name as iOS UserDefaults. Stores the route of the last selected bottom tab (tab1..tab5).
+    private val KEY_LAST_SELECTED_MAIN_TAB = "lastSelectedMainTab"
     //private val INITIAL_SCREEN = Screen.Tab4.route //reference TAB
     private val INITIAL_SCREEN = Screen.Tab5.route //Me TAB
 
@@ -83,8 +86,21 @@ class AppConfigRepository @Inject constructor(
             // if (remoteIndex == 3L) return Screen.Tab4.route
 
             // --- CURRENT LOGIC ---
+            // Reopen on the main tab the user last had selected (mirrors iOS lastSelectedMainTab).
+            // First launch (nothing saved) still opens on the Me tab.
+            val saved = prefs.getString(KEY_LAST_SELECTED_MAIN_TAB, null)
+            if (saved != null && bottomNavItems.any { it.route == saved }) {
+                return saved
+            }
             return INITIAL_SCREEN
         }
+
+    /** Remember the selected bottom tab (only main tab routes, not nested screens) for the next launch. */
+    fun saveLastSelectedMainTab(route: String) {
+        if (bottomNavItems.none { it.route == route }) return
+        if (prefs.getString(KEY_LAST_SELECTED_MAIN_TAB, null) == route) return
+        prefs.edit().putString(KEY_LAST_SELECTED_MAIN_TAB, route).apply()
+    }
     //Reference Tab dynamic sheets
     private val defaultTabs = listOf(
         TabDefinition(id = "quiz", title = "Quiz", type = "fixed_view"),

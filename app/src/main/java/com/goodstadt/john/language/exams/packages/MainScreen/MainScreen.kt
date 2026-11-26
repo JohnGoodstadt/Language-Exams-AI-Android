@@ -264,6 +264,30 @@ fun MainAppContent(navController: NavHostController, selectedVoiceName: String) 
     // inset pill (see bottomBar below); phones keep the standard Material NavigationBar.
     val isExpanded = LocalIsExpanded.current
 
+    // Save the selected bottom tab whenever it changes (tab bar taps and programmatic switches),
+    // so the next launch reopens on it. Only main tab routes are saved; anything else is ignored.
+    LaunchedEffect(navController) {
+        navController.currentBackStackEntryFlow.collect { entry ->
+            entry.destination.route?.let { mainViewModel.saveLastSelectedMainTab(it) }
+        }
+    }
+
+    // The first-time Language Check (Readiness Audit intro) always lands the user on the Me tab,
+    // even if a different tab was restored at launch.
+    LaunchedEffect(globalUiState.showReadinessAuditIntroSheet) {
+        if (globalUiState.showReadinessAuditIntroSheet &&
+            navController.currentDestination?.route != Screen.Tab5.route
+        ) {
+            navController.navigate(Screen.Tab5.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
     Scaffold(
         bottomBar = {
             val navBackStackEntry by navController.currentBackStackEntryAsState()

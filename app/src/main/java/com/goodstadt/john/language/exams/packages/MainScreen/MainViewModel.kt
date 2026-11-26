@@ -92,6 +92,10 @@ class MainViewModel @Inject constructor(
     )
 
     val startDestination = appConfigRepository.startDestination
+
+    fun saveLastSelectedMainTab(route: String) {
+        appConfigRepository.saveLastSelectedMainTab(route)
+    }
 /*
 🔴 CLAUDE BUGS (Likely causing real problems)
 1. Unreachable billingRepository.connect() in MainViewModel
