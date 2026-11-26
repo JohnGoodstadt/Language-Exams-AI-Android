@@ -21,9 +21,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import javax.inject.Inject
@@ -152,6 +154,29 @@ class FocusViewModel @Inject constructor(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Ticks now and every 30 s while the screen is shown, so a quiz becomes "ready" when the day rolls over
+     *  (DEBUG "days" are 30 s). Mirrors the iOS TimelineView(.periodic(by: 30)). */
+    private val readyTicker = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(READY_REFRESH_MS)
+        }
+    }
+
+    /** Usage quizzes "↻ ready" for today's perfect go (1-2 perfect days, not mastered, none today).
+     *  Shown above the Weak/OK rows in the Usage Quiz section. */
+    val readyUsageQuizzes: StateFlow<List<com.goodstadt.john.language.exams.data.repository.UsageQuizRepository.ReadyUsageQuiz>> =
+        combine(usageQuizRepository.dataUpdateEvents.onStart { emit(Unit) }, readyTicker) { _, now ->
+            usageQuizRepository.readyAgainQuizzes(now)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Vocab sections "↻ ready" for today's perfect go (same rule). Shown above the Weak/OK rows in the
+     *  Vocab Quiz section. */
+    val readyVocabSections: StateFlow<List<com.goodstadt.john.language.exams.data.repository.VocabQuizRepository.ReadyVocabSection>> =
+        combine(vocabQuizRepository.dataUpdateEvents.onStart { emit(Unit) }, readyTicker) { _, now ->
+            vocabQuizRepository.readySections(now)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // The weak vocab section the learner tapped to practise (nil = none). `category` carries the quiz KEY.
     private val _practiceVocabTarget = MutableStateFlow<PracticeTarget?>(null)
     val practiceVocabTarget: StateFlow<PracticeTarget?> = _practiceVocabTarget.asStateFlow()
@@ -168,6 +193,11 @@ class FocusViewModel @Inject constructor(
         val level = parts.getOrElse(0) { "" }
         val category = parts.getOrElse(1) { area.label }
         _practiceVocabTarget.value = PracticeTarget(category, level)
+    }
+
+    /** Launch the vocab quiz for a tapped "↻ Ready" row (same sheet the Weak/OK rows open). */
+    fun practiceVocabReady(section: com.goodstadt.john.language.exams.data.repository.VocabQuizRepository.ReadyVocabSection) {
+        _practiceVocabTarget.value = PracticeTarget(section.category, section.level)
     }
 
     fun dismissVocabPractice() {
@@ -271,6 +301,9 @@ class FocusViewModel @Inject constructor(
     companion object {
         /** Never show more than this many priority areas - keep it focused. */
         const val MAX_FOCUS_ROWS = 5
+
+        /** How often the "ready to retake" rows are re-checked. */
+        private const val READY_REFRESH_MS = 30_000L
 
         /** CEFR ordering A1 < A2 < B1 < B2. Unknown levels rank high so they're excluded from focus. */
         fun levelRank(level: String): Int = when (level.trim().uppercase()) {

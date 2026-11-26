@@ -560,6 +560,25 @@ class VocabQuizRepository @Inject constructor(
         return days.isNotEmpty() && days.size < 3 && VocabMasteryEngine.dayIndex(now, BuildConfig.DEBUG) !in days
     }
 
+    /** A vocab section that is "↻ ready" now (see [isSectionReady]) - one of the Focus tab's "ready to retake" rows. */
+    data class ReadyVocabSection(
+        val id: String,         // "level|category", as stored (same id as categoryStrengths' areaId)
+        val category: String,   // stored name - usually the language-independent quiz key
+        val level: String,      // "A1" … "B2"
+        val perfectDays: Int    // 1 or 2 (3 = mastered, never ready)
+    )
+
+    /** Every section that is "↻ ready" right now, sorted by level then name. Mirrors iOS readySections. */
+    fun readySections(now: Long = System.currentTimeMillis()): List<ReadyVocabSection> =
+        categoryAttempts.keys.toList().mapNotNull { key ->
+            val parts = key.split("|", limit = 2)   // categoryKey is "$level|$category"
+            if (parts.size != 2) return@mapNotNull null
+            val level = parts[0]
+            val category = parts[1]
+            if (!isSectionReady(listOf(category), level, now)) return@mapNotNull null
+            ReadyVocabSection(key, category, level, sectionPerfectDays(listOf(category), level).size)
+        }.sortedWith(compareBy({ it.level }, { it.category }))
+
     /** "N due": words of this section (and level) due for review now, not yet mastered. */
     fun sectionDueCount(names: List<String>, level: String, now: Long = System.currentTimeMillis()): Int {
         val lower = names.filter { it.isNotBlank() }.map { it.lowercase() }.toSet()

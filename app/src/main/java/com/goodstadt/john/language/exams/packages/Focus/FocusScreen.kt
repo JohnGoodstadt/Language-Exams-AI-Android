@@ -81,6 +81,8 @@ fun FocusScreen(
     val referenceStrengths by viewModel.referenceStrengths.collectAsState()
     val vocabQuizStrengths by viewModel.vocabQuizStrengths.collectAsState()
     val usageQuizStrengths by viewModel.usageQuizStrengths.collectAsState()
+    val readyUsageQuizzes by viewModel.readyUsageQuizzes.collectAsState()
+    val readyVocabSections by viewModel.readyVocabSections.collectAsState()
     val weakVocabSections by viewModel.weakVocabSections.collectAsState()
     val practiceVocabTarget by viewModel.practiceVocabTarget.collectAsState()
     val vocabSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -111,6 +113,8 @@ fun FocusScreen(
         // first reference sub-tab). ---
         UsageQuizAreasSection(
             strengths = usageQuizStrengths,
+            ready = readyUsageQuizzes,
+            onReadyClick = { onNavigate(SideQuestNavTarget.Reference(tabId = "quiz", documentId = "")) },
             onRowClick = { onNavigate(SideQuestNavTarget.Reference(tabId = "quiz", documentId = "")) },
             onEmptyAction = { onNavigate(SideQuestNavTarget.Reference(tabId = "quiz", documentId = "")) }
         )
@@ -119,6 +123,8 @@ fun FocusScreen(
         // screen); the empty-state button → Reference tab + the Vocab Quiz sub-tab ("vocab_dashboard"). ---
         VocabQuizAreasSection(
             strengths = vocabQuizStrengths,
+            ready = readyVocabSections,
+            onReadyClick = { viewModel.practiceVocabReady(it) },
             onRowClick = { viewModel.practiceVocabStrength(it) },
             onEmptyAction = { onNavigate(SideQuestNavTarget.Reference(tabId = "vocab_dashboard", documentId = "")) }
         )
@@ -159,25 +165,29 @@ fun FocusScreen(
         // (Later: drop levels above the learner's level.) ---
         if (grammarCatalog.isNotEmpty()) {
             Spacer(Modifier.height(24.dp))
+            // Show only the learner's CURRENT level (e.g. on A1, show A1 only). Fall back to all levels
+            // if the current level is unknown/unset.
+            val levelOrder = listOf("A1", "A2", "B1", "B2")
+            val singleLevel = currentLevel in levelOrder
+            val levelsToShow = if (singleLevel) listOf(currentLevel) else levelOrder
+
+            // Header was "Bonus Section" + the level ("A2") - the learner already knows their level. Name what
+            // the rows ARE (mirrors iOS FocusView.categoryProgressSection).
             Text(
-                text = "Bonus Section",
+                text = "Grammar practice",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = LocalExtendedColors.current.sectionHeader
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Extra practice on your grammar. Pick a section.",
+                text = if (singleLevel) "$currentLevel topics you've tried, plus a few to try next. Tap one to practise."
+                       else "Topics you've tried, plus a few to try next. Tap one to practise.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
 
             fun answeredCount(e: GrammarCatalogEntry) = e.score.correct + e.score.incorrect + e.score.dontKnow
-
-            // Show only the learner's CURRENT level (e.g. on A1, show A1 only). Fall back to all levels
-            // if the current level is unknown/unset.
-            val levelOrder = listOf("A1", "A2", "B1", "B2")
-            val levelsToShow = if (currentLevel in levelOrder) listOf(currentLevel) else levelOrder
 
             Spacer(Modifier.height(8.dp))
             levelsToShow.forEach { level ->
@@ -187,13 +197,16 @@ fun FocusScreen(
                 val levelEntries = levelAll.filter { answeredCount(it) > 0 || it === nudge }
                 if (levelEntries.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
-                    Text(
-                        level,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(6.dp))
+                    // The level sub-header only matters in the all-levels fallback; the caption names it otherwise.
+                    if (!singleLevel) {
+                        Text(
+                            level,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
                     Card(
                         colors = CardDefaults.cardColors(containerColor = LocalExtendedColors.current.groupedPanel),
                         shape = RoundedCornerShape(16.dp),
@@ -541,9 +554,14 @@ private fun EmptySectionButton(label: String, onClick: () -> Unit) {
 @Composable
 private fun VocabQuizAreasSection(
     strengths: List<ReferenceStrength>,
+    ready: List<com.goodstadt.john.language.exams.data.repository.VocabQuizRepository.ReadyVocabSection> = emptyList(),
     onRowClick: (ReferenceStrength) -> Unit = {},
+    onReadyClick: (com.goodstadt.john.language.exams.data.repository.VocabQuizRepository.ReadyVocabSection) -> Unit = {},
     onEmptyAction: () -> Unit = {}
 ) {
+    // A section that is both ready and weak shows once, as ready.
+    val readyIds = ready.map { it.id }.toSet()
+    val weak = strengths.filter { it.areaId !in readyIds }
     Spacer(Modifier.height(24.dp))
     Text(
         text = "Vocab Quiz",
@@ -552,7 +570,7 @@ private fun VocabQuizAreasSection(
         color = LocalExtendedColors.current.sectionHeader
     )
     Spacer(Modifier.height(4.dp))
-    if (strengths.isEmpty()) {
+    if (ready.isEmpty() && weak.isEmpty()) {
         Text(
             text = "Take a Vocab Quiz (Reference tab → a vocab section) and the topics you score under 80% on will appear here to review.",
             style = MaterialTheme.typography.bodyMedium,
@@ -563,7 +581,11 @@ private fun VocabQuizAreasSection(
         return
     }
     Text(
-        text = "Vocab topics worth another look, from their quiz — anything marked Weak or OK isn't solid yet.",
+        text = focusQuizSubtitle(
+            hasReady = ready.isNotEmpty(), hasWeak = weak.isNotEmpty(),
+            weakOnly = "Vocab topics worth another look, from their quiz — anything marked Weak or OK isn't solid yet.",
+            kind = "vocab"
+        ),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -578,7 +600,10 @@ private fun VocabQuizAreasSection(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            strengths.forEach { s -> ReferenceAreaRow(s, onClick = { onRowClick(s) }) }
+            ready.forEach { r ->
+                ReadyQuizRow(title = humanizeVocabKey(r.category), perfectDays = r.perfectDays, onClick = { onReadyClick(r) })
+            }
+            weak.forEach { s -> ReferenceAreaRow(s, onClick = { onRowClick(s) }) }
         }
     }
 }
@@ -592,9 +617,14 @@ private fun VocabQuizAreasSection(
 @Composable
 private fun UsageQuizAreasSection(
     strengths: List<ReferenceStrength>,
+    ready: List<com.goodstadt.john.language.exams.data.repository.UsageQuizRepository.ReadyUsageQuiz> = emptyList(),
     onRowClick: (ReferenceStrength) -> Unit = {},
+    onReadyClick: (com.goodstadt.john.language.exams.data.repository.UsageQuizRepository.ReadyUsageQuiz) -> Unit = {},
     onEmptyAction: () -> Unit = {}
 ) {
+    // A quiz that is both ready and weak shows once, as ready.
+    val readyIds = ready.map { it.quizId }.toSet()
+    val weak = strengths.filter { it.areaId !in readyIds }
     Spacer(Modifier.height(24.dp))
     Text(
         text = "Usage Quiz",
@@ -603,7 +633,7 @@ private fun UsageQuizAreasSection(
         color =  LocalExtendedColors.current.sectionHeader
     )
     Spacer(Modifier.height(4.dp))
-    if (strengths.isEmpty()) {
+    if (ready.isEmpty() && weak.isEmpty()) {
         Text(
             text = "Take a Usage Quiz (Reference tab → Usage) and the topics you score under 80% on will appear here to review.",
             style = MaterialTheme.typography.bodyMedium,
@@ -614,7 +644,11 @@ private fun UsageQuizAreasSection(
         return
     }
     Text(
-        text = "Usage topics worth another look, from their quiz — anything marked Weak or OK isn't solid yet.",
+        text = focusQuizSubtitle(
+            hasReady = ready.isNotEmpty(), hasWeak = weak.isNotEmpty(),
+            weakOnly = "Usage topics worth another look, from their quiz — anything marked Weak or OK isn't solid yet.",
+            kind = "usage"
+        ),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -629,7 +663,60 @@ private fun UsageQuizAreasSection(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            strengths.forEach { s -> ReferenceAreaRow(s, onClick = { onRowClick(s) }) }
+            ready.forEach { r ->
+                ReadyQuizRow(title = r.title, perfectDays = r.perfectDays, onClick = { onReadyClick(r) })
+            }
+            weak.forEach { s -> ReferenceAreaRow(s, onClick = { onRowClick(s) }) }
+        }
+    }
+}
+
+// --- "Ready to retake" rows (shared by the Usage and Vocab Quiz sections; mirrors iOS FocusView.readyRow) ---
+
+/** Subtitle for a Usage/Vocab Quiz section once it has rows. [weakOnly] is the existing Weak/OK wording. */
+private fun focusQuizSubtitle(hasReady: Boolean, hasWeak: Boolean, weakOnly: String, kind: String): String = when {
+    hasReady && hasWeak -> "Quizzes ready for today's perfect go, then $kind topics worth another look."
+    hasReady -> "Ready for today's go — a perfect score adds another day towards the crown 👑."
+    else -> weakOnly
+}
+
+/** A quiz due to be retaken today: title, "●○○ · 1 of 3 perfect days" and a blue "↻ Ready" pill (same blue
+ *  as the "↻ ready" tag on the quiz picker rows). */
+@Composable
+private fun ReadyQuizRow(title: String, perfectDays: Int, onClick: () -> Unit, needed: Int = 3) {
+    val blue = Color(0xFF2196F3)
+    val d = perfectDays.coerceIn(0, needed)
+    val dots = "●".repeat(d) + "○".repeat(needed - d)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "$dots · $d of $needed perfect days",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(blue.copy(alpha = 0.15f))
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = "↻ Ready",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = blue
+            )
         }
     }
 }

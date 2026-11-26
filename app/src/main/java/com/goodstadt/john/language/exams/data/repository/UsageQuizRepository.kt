@@ -180,6 +180,23 @@ class UsageQuizRepository @Inject constructor(
             VocabMasteryEngine.dayIndex(now, BuildConfig.DEBUG) !in days
     }
 
+    /** A usage quiz that is "↻ ready" now (see [isReadyAgain]) - one of the Focus tab's "ready to retake" rows. */
+    data class ReadyUsageQuiz(
+        val quizId: String,     // baseName, e.g. "UsageQuiz1A1" (same id as usageQuizStrengths' areaId)
+        val title: String,      // friendly title, e.g. "Verbs"
+        val perfectDays: Int    // 1 or 2 (3 = mastered, never ready)
+    )
+
+    /** Every quiz that is "↻ ready" right now, sorted by title so the list doesn't jump about.
+     *  Mirrors iOS UsageQuizRepository.readyAgainQuizIds + perfectDayCount. */
+    fun readyAgainQuizzes(now: Long = System.currentTimeMillis()): List<ReadyUsageQuiz> {
+        val ids = synchronized(lock) { quizStates.keys.toList() }
+        val titles = UsageQuizLevelsFilename.entries.flatMap { it.quizzes }.associate { it.baseName to it.title }
+        return ids.filter { isReadyAgain(it, now) }
+            .map { ReadyUsageQuiz(it, titles[it] ?: it, flawlessDistinctDays(it).coerceAtMost(MASTERY_DAYS)) }
+            .sortedBy { it.title }
+    }
+
     /** Best FIRST-TRY score so far, and whether the quiz has been finished before (for "New best!"). */
     fun previousBest(quizId: String): Pair<Int, Boolean> {
         val attempts = getQuizAttempts(quizId)
