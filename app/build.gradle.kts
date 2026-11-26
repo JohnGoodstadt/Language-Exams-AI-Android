@@ -22,8 +22,8 @@ if (secretsFile.exists()) {
     secretsProperties.load(FileInputStream(secretsFile))
 }
 
-val VERSION_CODE = 158  //gamification: Usage + Vocab Quiz
-val VERSION_NAME = "4.0.158"//go live - Car Auto
+val VERSION_CODE = 159  //
+val VERSION_NAME = "4.0.159"//
 
 android {
     namespace = "com.goodstadt.john.language.exams" // Base namespace
